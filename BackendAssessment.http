@@ -1,0 +1,98 @@
+@BackendAssessment_HostAddress = http://localhost:5283
+@adminUsername = admin
+@adminPassword = Admin123!
+@managerUsername = manager
+@managerPassword = Manager123!
+
+### Login as Admin
+POST {{BackendAssessment_HostAddress}}/api/auth/login
+Content-Type: application/json
+
+{
+	"username": "{{adminUsername}}",
+	"password": "{{adminPassword}}"
+}
+
+###
+
+### Login as Manager
+POST {{BackendAssessment_HostAddress}}/api/auth/login
+Content-Type: application/json
+
+{
+	"username": "{{managerUsername}}",
+	"password": "{{managerPassword}}"
+}
+
+###
+
+### List Accounts (replace token)
+GET {{BackendAssessment_HostAddress}}/api/accounts?search=treasury
+Authorization: Bearer <paste_token_here>
+Accept: application/json
+
+###
+
+### Create Bank Account (admin only)
+POST {{BackendAssessment_HostAddress}}/api/accounts
+Authorization: Bearer <paste_token_here>
+Content-Type: application/json
+
+{
+	"accountNumber": "100000099",
+	"accountName": "Compliance Reserve",
+	"accountType": "Savings",
+	"currencyCode": "USD",
+	"openingBalance": 10000
+}
+
+###
+
+### Patch Account Status (manager or admin)
+PATCH {{BackendAssessment_HostAddress}}/api/accounts/1/status
+Authorization: Bearer <paste_token_here>
+Content-Type: application/json
+
+{
+	"isActive": false
+}
+
+###
+
+### Post Account Transaction (manager or admin)
+POST {{BackendAssessment_HostAddress}}/api/accounts/1/transactions
+Authorization: Bearer <paste_token_here>
+Content-Type: application/json
+
+{
+	"transactionType": "Debit",
+	"amount": 1250.50,
+	"description": "Card settlement",
+	"reference": "CARD-SETTLE-0426"
+}
+
+###
+
+### Get Account Transactions
+GET {{BackendAssessment_HostAddress}}/api/accounts/1/transactions
+Authorization: Bearer <paste_token_here>
+Accept: application/json
+
+###
+
+### Encrypt payload
+POST {{BackendAssessment_HostAddress}}/api/crypto/encrypt
+Authorization: Bearer <paste_token_here>
+Content-Type: application/json
+
+{
+	"plainText": "Candidate secret"
+}
+
+###
+
+### Get external posts
+GET {{BackendAssessment_HostAddress}}/api/integrations/posts
+Authorization: Bearer <paste_token_here>
+Accept: application/json
+

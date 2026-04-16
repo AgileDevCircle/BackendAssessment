@@ -1,0 +1,40 @@
+# Build outputs
+bin/
+obj/
+
+# User-specific files
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# VS Code and local tooling
+.vscode/
+.qodo/
+
+# NuGet
+*.nupkg
+*.snupkg
+packages/
+
+# Test output and coverage
+TestResults/
+*.trx
+coverage/
+coverage.*
+
+# Logs
+*.log
+logs/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Local databases and runtime artifacts
+*.db
+*.sqlite
+*.sqlite3
+
+# Assessment-specific local docs/artifacts
+SECURITY_SCORING_RUBRIC.md
