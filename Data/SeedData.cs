@@ -42,6 +42,7 @@ public static class SeedData
         {
             db.BankAccounts.AddRange(
                 new BankAccount
+            // Account 1 — Active, high-volume checking
                 {
                     AccountNumber = "100000001",
                     AccountName = "Treasury Operating Account",
