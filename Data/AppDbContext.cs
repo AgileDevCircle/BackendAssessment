@@ -26,6 +26,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(x => x.AccountType).HasMaxLength(20).IsRequired();
             entity.Property(x => x.CurrencyCode).HasMaxLength(3).IsRequired();
             entity.Property(x => x.Balance).HasPrecision(18, 2);
+            entity.Property(x => x.DailyTransferLimit).IsRequired().HasPrecision(18, 2).HasDefaultValue(5_000m);
 
             entity.HasIndex(x => x.AccountNumber).IsUnique();
             entity.HasIndex(x => new { x.IsActive, x.CreatedUtc });

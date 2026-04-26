@@ -1,6 +1,7 @@
 # Build outputs
 bin/
 obj/
+.vs/
 
 # User-specific files
 *.user

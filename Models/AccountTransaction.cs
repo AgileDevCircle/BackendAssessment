@@ -8,6 +8,8 @@ public sealed class AccountTransaction
     public decimal Amount { get; set; }
     public string Description { get; set; } = string.Empty;
     public string Reference { get; set; } = string.Empty;
+    /// <summary>Username of the user who posted the transaction (audit trail).</summary>
+    public string? CreatedBy { get; set; }
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
 
     public BankAccount? BankAccount { get; set; }
