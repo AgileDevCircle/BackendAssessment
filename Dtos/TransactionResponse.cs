@@ -8,5 +8,6 @@ public sealed class TransactionResponse
     public decimal Amount { get; set; }
     public string Description { get; set; } = string.Empty;
     public string Reference { get; set; } = string.Empty;
+    public string? CreatedBy { get; set; }
     public DateTime CreatedUtc { get; set; }
 }

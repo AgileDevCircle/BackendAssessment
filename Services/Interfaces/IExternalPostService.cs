@@ -1,6 +1,6 @@
 using BackendAssessment.Dtos;
 
-namespace BackendAssessment.Services;
+namespace BackendAssessment.Services.Interfaces;
 
 public interface IExternalPostService
 {

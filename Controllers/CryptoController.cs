@@ -1,5 +1,5 @@
 using BackendAssessment.Dtos;
-using BackendAssessment.Services;
+using BackendAssessment.Services.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -7,7 +7,7 @@ namespace BackendAssessment.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-[Authorize]
+[Authorize(Policy = "ManagerOrAdmin")]
 public sealed class CryptoController(IAesEncryptionService aesEncryptionService) : ControllerBase
 {
     [HttpPost("encrypt")]

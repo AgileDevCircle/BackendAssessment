@@ -5,7 +5,7 @@ namespace BackendAssessment.Dtos;
 public sealed class CreateBankAccountRequest
 {
     [Required]
-    [MaxLength(20)]
+    [RegularExpression(@"^\d{6,20}$", ErrorMessage = "AccountNumber must be 6-20 digits.")]
     public string AccountNumber { get; set; } = string.Empty;
 
     [Required]
@@ -13,7 +13,8 @@ public sealed class CreateBankAccountRequest
     public string AccountName { get; set; } = string.Empty;
 
     [Required]
-    [MaxLength(20)]
+    [RegularExpression("^(Savings|Checking|Current|Fixed)$",
+        ErrorMessage = "AccountType must be Savings, Checking, Current, or Fixed.")]
     public string AccountType { get; set; } = "Savings";
 
     [Required]
@@ -22,4 +23,7 @@ public sealed class CreateBankAccountRequest
 
     [Range(0, 1000000000)]
     public decimal OpeningBalance { get; set; }
+
+    [Range(0.01, 10_000_000, ErrorMessage = "DailyTransferLimit must be between 0.01 and 10,000,000.")]
+    public decimal DailyTransferLimit { get; set; } = 5_000m;
 }

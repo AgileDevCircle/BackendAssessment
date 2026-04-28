@@ -1,6 +1,6 @@
 using BackendAssessment.Models;
 
-namespace BackendAssessment.Services;
+namespace BackendAssessment.Services.Interfaces;
 
 public interface IJwtTokenService
 {
