@@ -1,228 +1,119 @@
-using BackendAssessment.Data;
 using BackendAssessment.Dtos;
-using BackendAssessment.Models;
 using BackendAssessment.Options;
+using BackendAssessment.Services.Interfaces;
+using BackendAssessment.Shared;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 
 namespace BackendAssessment.Controllers;
 
+/// <summary>
+/// Manages bank accounts and their transactions.
+/// </summary>
 [ApiController]
 [Route("api/[controller]")]
 [Authorize]
 public sealed class AccountsController(
-    AppDbContext dbContext,
-    IMemoryCache memoryCache,
-    IOptions<CacheOptions> cacheOptions,
-    ILogger<AccountsController> logger) : ControllerBase
+    IIdempotencyService idempotencyService,
+    IAccountService accountService) : ControllerBase
 {
-    private readonly CacheOptions _cacheOptions = cacheOptions.Value;
+    private readonly IIdempotencyService _idempotencyService = idempotencyService;
+    private readonly IAccountService _accountService = accountService;
 
     [HttpGet]
-    [ProducesResponseType(typeof(IEnumerable<BankAccountResponse>), StatusCodes.Status200OK)]
-    public async Task<IActionResult> GetAll([FromQuery] string? search, CancellationToken cancellationToken)
+    [ProducesResponseType(typeof(PageResponse<BankAccountResponse>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetAllAsync([FromQuery] string? search, [FromQuery] int page = 1, [FromQuery] int pageSize = 20,
+    CancellationToken cancellationToken = default)
     {
-        var cacheKey = $"accounts:list:{search?.Trim().ToLowerInvariant() ?? "all"}";
-        if (memoryCache.TryGetValue(cacheKey, out IReadOnlyList<BankAccountResponse>? cached) && cached is not null)
-        {
-            return Ok(cached);
-        }
+        var response = await _accountService.GetAllAsync(search, page, pageSize, cancellationToken);
+        return StatusCode(response.StatusCode, response);
 
-        // Deliberately basic query shape to support optimization tasks in the assessment.
-        var query = dbContext.BankAccounts.AsNoTracking().AsQueryable();
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            query = query.Where(x => x.AccountNumber.Contains(search) || x.AccountName.ToLower().Contains(search.ToLower()));
-        }
-
-        var accounts = await query
-            .OrderByDescending(x => x.CreatedUtc)
-            .Select(x => new BankAccountResponse
-            {
-                Id = x.Id,
-                AccountNumber = x.AccountNumber,
-                AccountName = x.AccountName,
-                AccountType = x.AccountType,
-                CurrencyCode = x.CurrencyCode,
-                Balance = x.Balance,
-                IsActive = x.IsActive,
-                CreatedUtc = x.CreatedUtc
-            })
-            .ToListAsync(cancellationToken);
-
-        memoryCache.Set(cacheKey, accounts, TimeSpan.FromSeconds(_cacheOptions.AccountsTtlSeconds));
-        return Ok(accounts);
     }
 
+    /// <summary>Returns a single bank account by ID.</summary>
     [HttpGet("{id:int}")]
     [ProducesResponseType(typeof(BankAccountResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetById(int id, CancellationToken cancellationToken)
     {
-        var account = await dbContext.BankAccounts.AsNoTracking()
-            .Where(x => x.Id == id)
-            .Select(x => new BankAccountResponse
-            {
-                Id = x.Id,
-                AccountNumber = x.AccountNumber,
-                AccountName = x.AccountName,
-                AccountType = x.AccountType,
-                CurrencyCode = x.CurrencyCode,
-                Balance = x.Balance,
-                IsActive = x.IsActive,
-                CreatedUtc = x.CreatedUtc
-            })
-            .SingleOrDefaultAsync(cancellationToken);
-
-        return account is null ? NotFound() : Ok(account);
+        var response = await _accountService.GetByIdAsync(id, cancellationToken);
+        return StatusCode(response.StatusCode, response);
     }
 
+    /// <summary>Creates a new bank account. Admin only.</summary>
     [HttpPost]
     [Authorize(Policy = "AdminOnly")]
     [ProducesResponseType(typeof(BankAccountResponse), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Create([FromBody] CreateBankAccountRequest request, CancellationToken cancellationToken)
     {
-        if (await dbContext.BankAccounts.AnyAsync(x => x.AccountNumber == request.AccountNumber.Trim(), cancellationToken))
-        {
-            return Conflict(new { message = "Account number already exists." });
-        }
+        var response = await _accountService.CreateAsync(request, User?.Identity?.Name, cancellationToken);
+        return StatusCode(response.StatusCode, response);
 
-        var account = new BankAccount
-        {
-            AccountNumber = request.AccountNumber.Trim(),
-            AccountName = request.AccountName.Trim(),
-            AccountType = request.AccountType.Trim(),
-            CurrencyCode = request.CurrencyCode.Trim().ToUpperInvariant(),
-            Balance = request.OpeningBalance,
-            IsActive = true,
-            CreatedUtc = DateTime.UtcNow
-        };
-
-        dbContext.BankAccounts.Add(account);
-        await dbContext.SaveChangesAsync(cancellationToken);
-
-        InvalidateAccountCaches(account.Id);
-
-        return CreatedAtAction(nameof(GetById), new { id = account.Id }, new BankAccountResponse
-        {
-            Id = account.Id,
-            AccountNumber = account.AccountNumber,
-            AccountName = account.AccountName,
-            AccountType = account.AccountType,
-            CurrencyCode = account.CurrencyCode,
-            Balance = account.Balance,
-            IsActive = account.IsActive,
-            CreatedUtc = account.CreatedUtc
-        });
     }
 
+    /// <summary>Updates a bank account's metadata. Admin only.</summary>
     [HttpPut("{id:int}")]
     [Authorize(Policy = "AdminOnly")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Update(int id, [FromBody] UpdateBankAccountRequest request, CancellationToken cancellationToken)
     {
-        var account = await dbContext.BankAccounts.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
-        if (account is null)
-        {
-            return NotFound();
-        }
+        var response = await _accountService.UpdateAsync(id, request, User?.Identity?.Name, cancellationToken);
+        return StatusCode(response.StatusCode, response);
 
-        account.AccountName = request.AccountName.Trim();
-        account.AccountType = request.AccountType.Trim();
-        account.CurrencyCode = request.CurrencyCode.Trim().ToUpperInvariant();
-        account.IsActive = request.IsActive;
-        account.UpdatedUtc = DateTime.UtcNow;
-
-        await dbContext.SaveChangesAsync(cancellationToken);
-        InvalidateAccountCaches(account.Id);
-
-        return NoContent();
     }
 
+
+    /// <summary>Updates the active/inactive status of an account. Manager or Admin.</summary>
     [HttpPatch("{id:int}/status")]
     [Authorize(Policy = "ManagerOrAdmin")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> UpdateStatus(int id, [FromBody] PatchAccountStatusRequest request, CancellationToken cancellationToken)
     {
-        var account = await dbContext.BankAccounts.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
-        if (account is null)
-        {
-            return NotFound();
-        }
-
-        account.IsActive = request.IsActive;
-        account.UpdatedUtc = DateTime.UtcNow;
-
-        await dbContext.SaveChangesAsync(cancellationToken);
-        InvalidateAccountCaches(id);
-
-        logger.LogInformation("Account {AccountId} status changed to {IsActive} by {User}",
-            id,
-            request.IsActive,
-            User.Identity?.Name ?? "unknown");
-
-        return NoContent();
+        var response = await _accountService.UpdateStatus(id, request, User?.Identity?.Name, cancellationToken);
+        return StatusCode(response.StatusCode, response);
     }
 
+    /// <summary>Deletes a bank account. Admin only.</summary>
     [HttpDelete("{id:int}")]
     [Authorize(Policy = "AdminOnly")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete(int id, CancellationToken cancellationToken)
     {
-        var account = await dbContext.BankAccounts.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
-        if (account is null)
-        {
-            return NotFound();
-        }
+        var response = await _accountService.DeleteAsync(id, User?.Identity?.Name, cancellationToken);
 
-        dbContext.BankAccounts.Remove(account);
-        await dbContext.SaveChangesAsync(cancellationToken);
-        InvalidateAccountCaches(id);
-
-        return NoContent();
+        return StatusCode(response.StatusCode, response);
     }
 
+    // -------------------------------------------------------------------------
+    // Transactions
+    // -------------------------------------------------------------------------
+
+    /// <summary>
+    /// Returns transactions for an account, newest first, with optional pagination.
+    /// Manager or Admin only.
+    /// </summary>
     [HttpGet("{id:int}/transactions")]
     [Authorize(Policy = "ManagerOrAdmin")]
-    [ProducesResponseType(typeof(IEnumerable<TransactionResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(PageResponse<TransactionResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> GetTransactions(int id, CancellationToken cancellationToken)
+    public async Task<IActionResult> GetTransactions(int id, [FromQuery] int page = 1, [FromQuery] int pageSize = 50, CancellationToken cancellationToken = default)
     {
-        var accountExists = await dbContext.BankAccounts.AnyAsync(x => x.Id == id, cancellationToken);
-        if (!accountExists)
+        var transactions = await _accountService.GetTransactionsAsync(id, page, pageSize, cancellationToken);
+        if (!transactions.Successful)
         {
-            return NotFound();
+            return StatusCode(transactions.StatusCode);
         }
 
-        var cacheKey = $"accounts:{id}:transactions";
-        if (memoryCache.TryGetValue(cacheKey, out IReadOnlyList<TransactionResponse>? cached) && cached is not null)
-        {
-            return Ok(cached);
-        }
-
-        var transactions = await dbContext.AccountTransactions.AsNoTracking()
-            .Where(x => x.BankAccountId == id)
-            .OrderByDescending(x => x.CreatedUtc)
-            .Select(x => new TransactionResponse
-            {
-                Id = x.Id,
-                BankAccountId = x.BankAccountId,
-                TransactionType = x.TransactionType,
-                Amount = x.Amount,
-                Description = x.Description,
-                Reference = x.Reference,
-                CreatedUtc = x.CreatedUtc
-            })
-            .ToListAsync(cancellationToken);
-
-        memoryCache.Set(cacheKey, transactions, TimeSpan.FromSeconds(_cacheOptions.AccountTransactionsTtlSeconds));
-        return Ok(transactions);
+        return Ok(transactions.Data);
     }
 
     [HttpPost("{id:int}/transactions")]
@@ -230,66 +121,36 @@ public sealed class AccountsController(
     [ProducesResponseType(typeof(TransactionResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> CreateTransaction(int id, [FromBody] CreateTransactionRequest request, CancellationToken cancellationToken)
     {
-        var account = await dbContext.BankAccounts.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
-        if (account is null)
+        var idempotencyKey = Request.Headers["Idempotency-Key"].FirstOrDefault();
+
+        // Quick header validation
+        if (!string.IsNullOrWhiteSpace(idempotencyKey) && idempotencyKey.Length > 128)
+            return BadRequest("Idempotency-Key must not exceed 128 characters.");
+
+        var result = await _accountService.CreateTransactionAsync(
+            accountId: id,
+            request: request, 
+            createdBy: User?.Identity?.Name,
+            idempotencyKey: idempotencyKey,
+            cancellationToken: cancellationToken);
+
+        // Handle idempotent response
+        if (result.IsIdempotentResponse)
         {
-            return NotFound();
+            Response.StatusCode = result.StatusCode;
+            Response.ContentType = "application/json";
+            await Response.WriteAsync(result.ResponseBody ?? "", cancellationToken);
+            return new EmptyResult();
         }
 
-        if (!account.IsActive)
+        if (result.StatusCode == StatusCodes.Status201Created && result.Data is not null)
         {
-            return BadRequest(new { message = "Cannot post transactions to an inactive account." });
+            return CreatedAtAction(nameof(GetTransactions), new { id = id }, result.Data);
         }
 
-        if (!TransactionType.IsSupported(request.TransactionType))
-        {
-            return BadRequest(new { message = "Unsupported transaction type. Use Credit or Debit." });
-        }
-
-        var normalizedType = char.ToUpperInvariant(request.TransactionType[0]) + request.TransactionType[1..].ToLowerInvariant();
-
-        if (normalizedType == TransactionType.Debit && account.Balance < request.Amount)
-        {
-            return BadRequest(new { message = "Insufficient funds for debit transaction." });
-        }
-
-        account.Balance = normalizedType == TransactionType.Credit
-            ? account.Balance + request.Amount
-            : account.Balance - request.Amount;
-        account.UpdatedUtc = DateTime.UtcNow;
-
-        var transaction = new AccountTransaction
-        {
-            BankAccountId = account.Id,
-            TransactionType = normalizedType,
-            Amount = request.Amount,
-            Description = request.Description.Trim(),
-            Reference = request.Reference.Trim(),
-            CreatedUtc = DateTime.UtcNow
-        };
-
-        dbContext.AccountTransactions.Add(transaction);
-        await dbContext.SaveChangesAsync(cancellationToken);
-
-        InvalidateAccountCaches(id);
-
-        return CreatedAtAction(nameof(GetTransactions), new { id = account.Id }, new TransactionResponse
-        {
-            Id = transaction.Id,
-            BankAccountId = transaction.BankAccountId,
-            TransactionType = transaction.TransactionType,
-            Amount = transaction.Amount,
-            Description = transaction.Description,
-            Reference = transaction.Reference,
-            CreatedUtc = transaction.CreatedUtc
-        });
-    }
-
-    private void InvalidateAccountCaches(int accountId)
-    {
-        memoryCache.Remove("accounts:list:all");
-        memoryCache.Remove($"accounts:{accountId}:transactions");
+        return StatusCode(result.StatusCode, result);
     }
 }

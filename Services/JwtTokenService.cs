@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Text;
 using BackendAssessment.Models;
 using BackendAssessment.Options;
+using BackendAssessment.Services.Interfaces;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 

@@ -1,4 +1,4 @@
-namespace BackendAssessment.Services;
+namespace BackendAssessment.Services.Interfaces;
 
 public interface IAesEncryptionService
 {

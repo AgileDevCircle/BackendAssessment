@@ -4,6 +4,7 @@ using BackendAssessment.Data;
 using BackendAssessment.Middleware;
 using BackendAssessment.Options;
 using BackendAssessment.Services;
+using BackendAssessment.Services.Interfaces;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpLogging;
 using Microsoft.EntityFrameworkCore;
@@ -50,7 +51,24 @@ public partial class Program
                     ValidateLifetime = true,
                     ValidIssuer = jwtSettings.Issuer,
                     ValidAudience = jwtSettings.Audience,
-                    IssuerSigningKey = key
+                    IssuerSigningKey = key,
+                    // ClockSkew=Zero: tokens expire exactly at ExpirationMinutes with no tolerance.
+                    // The original default (5 min grace) allowed tokens to be used past expiry.
+                    ClockSkew = TimeSpan.Zero,
+                };
+
+                // Log auth failures server-side for security telemetry — never log token contents.
+                options.Events = new JwtBearerEvents
+                {
+                    OnAuthenticationFailed = ctx =>
+                    {
+                        var logger = ctx.HttpContext.RequestServices
+                            .GetRequiredService<ILogger<Program>>();
+                        logger.LogWarning("JWT authentication failed: {Error} Path={Path}",
+                            ctx.Exception.Message,
+                            ctx.HttpContext.Request.Path);
+                        return Task.CompletedTask;
+                    }
                 };
             });
 
@@ -72,6 +90,11 @@ public partial class Program
 
         builder.Services.AddScoped<IJwtTokenService, JwtTokenService>();
         builder.Services.AddSingleton<IAesEncryptionService, AesEncryptionService>();
+        // New services added by this implementation:
+        builder.Services.AddScoped<IIdempotencyService, IdempotencyService>();
+        builder.Services.AddScoped<IReconciliationService, ReconciliationService>();
+        builder.Services.AddScoped<IAuthService, AuthService>();
+        builder.Services.AddScoped<IAccountService, AccountService>();
 
         builder.Services.AddControllers();
         builder.Services.AddOpenApi();
